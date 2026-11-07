@@ -13,15 +13,14 @@
 
 """
 TODO:
-
 - Finish optimizing the export functions
 - Fix scene export fucking up UV maps
 - Rewrite Light Settings to be per object based
-- Make light offset based ona spawned in empty instead of just a copy pose
+- Make light offset based ona spawned in empty instead of just using the "copy pose"
 - Add potential preview of light offset
-- Add PBR "baking" back (not guaranteed, I will most likely rely on a node setup instead and make the pbr maps myself)
 - Add a way to invert green for normal maps (normal maps are not normally used for print but they can)
 - Add a "size to maximum" button so you can maximise a print
+- Add PBR "baking" back (not guaranteed, I will most likely rely on a node setup instead and make the pbr maps myself)
 """
 
 import bpy
@@ -98,9 +97,9 @@ def calculate_overall_bounding_box(selected_objects):
         if obj.type not in objectTypeFilter:
             continue
 
-        local = np.array(obj.bound_box)                    # (8, 3)
-        mw = np.array(obj.matrix_world)                    # (4, 4)
-        world = local @ mw[:3, :3].T + mw[:3, 3]           # apply transform
+        local = np.array(obj.bound_box)
+        mw = np.array(obj.matrix_world)
+        world = local @ mw[:3, :3].T + mw[:3, 3]
         all_corners.append(world)
 
     if not all_corners:
@@ -218,6 +217,7 @@ class VOTVProperties(bpy.types.PropertyGroup):
     show_size:          bpy.props.BoolProperty(name="Size Settings", default=False)
     show_light:         bpy.props.BoolProperty(name="Light Settings", default=False)
     show_properties:    bpy.props.BoolProperty(name="Print Properties", default=False)
+    show_tools:    bpy.props.BoolProperty(name="Tools", default=False)
 
     modelname : bpy.props.StringProperty(
         name="Model name",
@@ -339,7 +339,7 @@ class CopyPosButton(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.active_object is not None and context.mode == 'OBJECT'
+        return context.selected_objects and context.mode == 'OBJECT'
 
     def execute(self, context):
         properties = context.scene.votv_properties
@@ -355,6 +355,49 @@ class CopyPosButton(bpy.types.Operator):
         self.report({'WARNING'}, "No valid object selected.")
         return {"CANCELLED"}
 
+class GenUCX(bpy.types.Operator):
+    bl_idname = "object.gen_ucx"
+    bl_label = "Copy Position"
+    bl_description = "Copy the position of the selected object to the lamp offset"
+
+    @classmethod
+    def poll(cls, context):
+        return context.selected_objects and context.mode == 'OBJECT'
+
+    def execute(self, context):
+        objects = context.selected_objects
+
+        for obj in objects:
+            if obj.type not in objectTypeFilter:
+                continue
+            
+            bpy.ops.object.select_all(action='DESELECT')
+            obj.select_set(True)
+
+            # Make the duplicate
+            bpy.ops.object.duplicate()
+            bpy.ops.object.convert(target='MESH', merge_customdata=False)
+
+            ucx = context.selected_objects[0]
+            ucx.name = f"UCX_{obj.name}"
+            bpy.context.view_layer.objects.active = ucx
+            ucx.parent = obj
+            ucx.matrix_parent_inverse = obj.matrix_world.inverted()
+            bpy.context.object.data.materials.clear()
+            bpy.context.object.display_type = 'WIRE'
+
+            # Convex Hull
+            bpy.ops.object.mode_set(mode='EDIT', toggle=False)
+            bpy.ops.mesh.select_all(action='SELECT')
+            bpy.ops.mesh.convex_hull(join_triangles=True)
+            bpy.ops.object.mode_set(mode='OBJECT', toggle=False)
+
+        # We select back all the objects we had selected before, looks nicer
+        bpy.ops.object.select_all(action='DESELECT')
+        for obj in objects:
+            obj.select_set(True)
+        return {"FINISHED"}
+
 class UpdateMaterialSettingsOperator(bpy.types.Operator):
     bl_idname = "material.update_settings"
     bl_label = "Update Material Settings"
@@ -362,7 +405,7 @@ class UpdateMaterialSettingsOperator(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(context.selected_objects) and context.mode == 'OBJECT'
+        return context.selected_objects and context.mode == 'OBJECT'
 
     def execute(self, context):
         materials = set()
@@ -720,6 +763,16 @@ class VOTVE_PT_mainGUI(bpy.types.Panel):
             printProperties.prop(properties, "impact_resistance")
             printProperties.prop(properties, "physical_material")
 
+        # Tools
+        
+        tools = MainColumn.box()
+        tRow = tools.row()
+        tRow.prop(properties, "show_tools", icon="TRIA_DOWN" if properties.show_tools else "TRIA_RIGHT", icon_only=True, emboss=False)
+        tRow.label(text="Tools:", icon='TOOL_SETTINGS')
+
+        if properties.show_tools:
+            tools.operator(GenUCX.bl_idname, text="Generate Collisions", icon="MOD_WIREFRAME")
+
         rowExport = MainColumn.row()
         rowExport.scale_y = 2
         rowExport.operator(ExportButton.bl_idname, text="Export Objects", icon="EXPORT")
@@ -731,8 +784,9 @@ classes = (
     ExportButton, 
     CopyPosButton, 
     UpdateMaterialSettingsOperator, 
-    VOTVE_PT_mainGUI, 
-    ClearMaterialSettingsOperator
+    ClearMaterialSettingsOperator,
+    GenUCX,
+    VOTVE_PT_mainGUI
 )
 
 def register():
