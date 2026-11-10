@@ -212,12 +212,15 @@ class VOTVExporterPreferences(bpy.types.AddonPreferences):
         layout.prop(self, "export_path")
 
 class VOTVProperties(bpy.types.PropertyGroup):
+    # Panels
     show_export:        bpy.props.BoolProperty(name="Export Settings", default=True)
     show_material:      bpy.props.BoolProperty(name="Materials", default=False)
     show_size:          bpy.props.BoolProperty(name="Size Settings", default=False)
     show_light:         bpy.props.BoolProperty(name="Light Settings", default=False)
     show_properties:    bpy.props.BoolProperty(name="Print Properties", default=False)
-    show_tools:    bpy.props.BoolProperty(name="Tools", default=False)
+    show_collisions:    bpy.props.BoolProperty(name="Tools", default=False)
+
+    # Export Settings
 
     modelname : bpy.props.StringProperty(
         name="Model name",
@@ -229,19 +232,7 @@ class VOTVProperties(bpy.types.PropertyGroup):
         default="",
         description="Define a prefix for the exported OBJ file names"
     )
-    sizelimit : bpy.props.EnumProperty(
-        name="Size Limit",
-        description="Choose for which printer you want your object to print from",
-        items=[
-            ('FULLSIZE', "Industrial Printer", "Export the entire scene"),
-            ('DESKTOP', "Desktop Printer", "Export only selected objects")
-        ],
-        default='FULLSIZE'
-    )
-    limitbypass : bpy.props.BoolProperty(
-        name="Bypass Size Limit",
-        default=False
-    )
+
     export_mode : bpy.props.EnumProperty(
         name="Export Mode",
         description="Choose how to export the objects",
@@ -252,38 +243,21 @@ class VOTVProperties(bpy.types.PropertyGroup):
         ],
         default='SELECTED'
     )
-    physical_material : bpy.props.EnumProperty(
-        name="Physical Material",
+
+    # Size Settings
+    sizelimit : bpy.props.EnumProperty(
+        name="Size Limit",
+        description="Choose for which printer you want your object to print from",
         items=[
-            ('0', "Default", ""),
-            ('1', "Wood", ""),
-            ('2', "Metal", ""),
-            ('9', "Metal (alternate)", ""),
-            ('6', "Hollow metal", ""),
-            ('13', "Heavy Metal", ""),
-            ('4', "Rubber", ""),
-            ('15', "Rubber (alternate)", ""),
-            ('3', "Concrete", ""),
-            ('5', "Paper", ""),
-            ('7', "Flesh", ""),
-            ('11', "Glass", ""),
-            ('12', "Cardboard", ""),
-            ('10', "Pinecone", ""),
-            ('8', "Food (Edible)", ""),
-            ('14', "No Sound", ""),
+            ('FULLSIZE', "Industrial Printer", "Export the entire scene"),
+            ('DESKTOP', "Desktop Printer", "Export only selected objects")
         ],
-        default='0'
+        default='FULLSIZE'
     )
-    emissive_strength : bpy.props.FloatProperty(
-        name="Emissive Strength",
-        description="Strength of the emissive texture",
-        default=0.0,
-        min=0.0
-    )
-    lamp : bpy.props.BoolProperty(
-        name="Lamp",
-        default=False
-    )
+    limitbypass : bpy.props.BoolProperty(name="Bypass Size Limit",default=False)
+
+    # Light stuff
+    lamp : bpy.props.BoolProperty(name="Lamp",default=False)
     lamp_color : bpy.props.FloatVectorProperty(
         name="Lamp Color",
         subtype='COLOR',
@@ -308,21 +282,19 @@ class VOTVProperties(bpy.types.PropertyGroup):
         default=2500,
         min=0.0
     )
-    lamp_shadows : bpy.props.BoolProperty(
-        name="Lamp Shadows",
-        default=False
-    )
-    lamp_toggle : bpy.props.BoolProperty(
-        name="Lamp Toggle",
-        default=False
-    )
-    health : bpy.props.FloatProperty(
-        name="Health (0 = Unbreakable)",
+
+    lamp_toggle : bpy.props.BoolProperty(name="Lamp Toggle",default=False)
+    lamp_shadows : bpy.props.BoolProperty(name="Lamp Shadows",default=False)
+
+    # Print Properties
+    emissive_strength : bpy.props.FloatProperty(
+        name="Emissive Strength",
+        description="Strength of the emissive texture",
         default=0.0,
         min=0.0
     )
-    impact_resistance : bpy.props.FloatProperty(
-        name="Impact resistance",
+    health : bpy.props.FloatProperty(
+        name="Health (0 = Unbreakable)",
         default=0.0,
         min=0.0
     )
@@ -331,6 +303,34 @@ class VOTVProperties(bpy.types.PropertyGroup):
         default=0.0,
         min=0.0
     )
+    impact_resistance : bpy.props.FloatProperty(
+        name="Impact resistance",
+        default=0.0,
+        min=0.0
+    )
+    physical_material : bpy.props.EnumProperty(
+        name="Physical Material",
+        items=[
+            ('0', "Default", ""),
+            ('1', "Wood", ""),
+            ('2', "Metal", ""),
+            ('9', "Metal (alternate)", ""),
+            ('6', "Hollow metal", ""),
+            ('13', "Heavy Metal", ""),
+            ('4', "Rubber", ""),
+            ('15', "Rubber (alternate)", ""),
+            ('3', "Concrete", ""),
+            ('5', "Paper", ""),
+            ('7', "Flesh", ""),
+            ('11', "Glass", ""),
+            ('12', "Cardboard", ""),
+            ('10', "Pinecone", ""),
+            ('8', "Food (Edible)", ""),
+            ('14', "No Sound", ""),
+        ],
+        default='0'
+    )
+    useAllUCX:    bpy.props.BoolProperty(name="Use all collisions", default=False)
 
 class CopyPosButton(bpy.types.Operator):
     bl_idname = "object.copy_position"
@@ -462,7 +462,7 @@ def getUCX(view_layer, name=None):
     collisions = []
     for o in view_layer.objects:
         print(o.name)
-        if o.type != 'MESH' or not o.name.startswith("UCX_") or (name is not None and o.name[4:] not in name):
+        if o.type != 'MESH' or not o.name.startswith("UCX_") or (name is not None and name not in o.name[4:]):
             continue
 
         collisions.append(o)
@@ -568,7 +568,7 @@ class ExportButton(bpy.types.Operator):
             bpy.context.view_layer.objects.active = context.selected_objects[0]
 
             name = properties.modelname or bpy.context.active_object.name
-            if not exportPrint(self, bpy.context, export_path, name, context.selected_objects, getUCX(bpy.data, name), properties, properties_file):
+            if not exportPrint(self, bpy.context, export_path, name, context.selected_objects, getUCX(bpy.data, name if not properties.useAllUCX else None), properties, properties_file):
                 return {"CANCELLED"}
 
             bpy.ops.object.select_all(action='DESELECT')
@@ -579,7 +579,7 @@ class ExportButton(bpy.types.Operator):
             for object in context.selected_objects:
                 bpy.ops.object.select_all(action='DESELECT')
 
-                if not exportPrint(self, bpy.context, export_path, object.name, [object], getUCX(bpy.data, object.name), properties, properties_file):
+                if not exportPrint(self, bpy.context, export_path, object.name, [object], getUCX(bpy.data, object.name if not properties.useAllUCX else None), properties, properties_file):
                     return {"CANCELLED"}
                     
                 bpy.ops.object.select_all(action='DESELECT')
@@ -765,13 +765,15 @@ class VOTVE_PT_mainGUI(bpy.types.Panel):
 
         # Tools
         
-        tools = MainColumn.box()
-        tRow = tools.row()
-        tRow.prop(properties, "show_tools", icon="TRIA_DOWN" if properties.show_tools else "TRIA_RIGHT", icon_only=True, emboss=False)
-        tRow.label(text="Tools:", icon='TOOL_SETTINGS')
+        collisions = MainColumn.box()
+        tRow = collisions.row()
+        tRow.prop(properties, "show_collisions", icon="TRIA_DOWN" if properties.show_collisions else "TRIA_RIGHT", icon_only=True, emboss=False)
+        tRow.label(text="Collisions:", icon='MOD_WIREFRAME')
 
-        if properties.show_tools:
-            tools.operator(GenUCX.bl_idname, text="Generate Collisions", icon="MOD_WIREFRAME")
+        if properties.show_collisions:
+            collisions.operator(GenUCX.bl_idname, text="Generate Collisions")
+            collisions.prop(properties, "useAllUCX")
+
 
         rowExport = MainColumn.row()
         rowExport.scale_y = 2
