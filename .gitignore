@@ -2,3 +2,4 @@
 *.zip
 blender/*
 .vscode/*
+.vscode/settings.json
